@@ -1,0 +1,102 @@
+{
+  "info": {
+    "name": "Kurzovní lístky",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "Načíst z banky a uložit",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/exchange-rates?usedb=false",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "exchange-rates"
+          ],
+          "query": [
+            {
+              "key": "usedb",
+              "value": "false"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.unset(\"bankRates\");",
+              "pm.test(\"Banka vrátila kurzy s databázovým ID\", () => {",
+              "    const rates = pm.response.json();",
+              "    pm.expect(rates).to.be.an(\"array\").that.is.not.empty;",
+              "    rates.forEach(rate => {",
+              "        pm.expect(rate.id).to.be.a(\"number\").above(0);",
+              "        pm.expect(rate.shortName).to.be.a(\"string\").that.is.not.empty;",
+              "    });",
+              "    pm.collectionVariables.set(\"bankRates\", JSON.stringify(rates));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Přečíst uložené kurzy z databáze",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/exchange-rates?usedb=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "exchange-rates"
+          ],
+          "query": [
+            {
+              "key": "usedb",
+              "value": "true"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Databáze obsahuje všechny právě uložené kurzy\", () => {",
+              "    const rows = pm.response.json();",
+              "    pm.expect(rows).to.be.an(\"array\");",
+              "    const saved = pm.collectionVariables.get(\"bankRates\");",
+              "    pm.expect(saved, \"Nejdřív spusť požadavek s usedb=false\").to.be.a(\"string\");",
+              "    const byId = new Map(rows.map(row => [row.id, row]));",
+              "    for (const rate of JSON.parse(saved)) {",
+              "        pm.expect(byId.get(rate.id), \"Kurz \" + rate.shortName).to.deep.equal(rate);",
+              "    }",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
