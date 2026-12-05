@@ -1,6 +1,7 @@
 package stanislav.benda.__pf.application;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import stanislav.benda.__pf.domain.ExchangeRateList;
@@ -12,13 +13,20 @@ import java.util.List;
 public class ExchangeRateService {
     private final ExchangeRateListsRepository exchangeRateRepository;
 
-    private final RestClient bankClient = RestClient.create();
+    private final RestClient bankClient;
     private final String apiKey;
 
+    @Autowired
     public ExchangeRateService(ExchangeRateListsRepository exchangeRateRepository,
                                @Value("${csas.api-key}") String apiKey) {
+        this(exchangeRateRepository, apiKey, RestClient.create());
+    }
+
+    ExchangeRateService(ExchangeRateListsRepository exchangeRateRepository,
+                        String apiKey, RestClient bankClient) {
         this.apiKey = apiKey;
         this.exchangeRateRepository = exchangeRateRepository;
+        this.bankClient = bankClient;
     }
 
     public List<ExchangeRateList> getExchangeRateLists(boolean useDb) {
