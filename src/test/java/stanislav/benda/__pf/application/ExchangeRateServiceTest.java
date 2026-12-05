@@ -8,6 +8,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import stanislav.benda.__pf.application.exception.BankTimeoutException;
+import stanislav.benda.__pf.application.exception.BankUnavailableException;
+import java.io.IOException;
+import java.net.SocketTimeoutException;
 import stanislav.benda.__pf.domain.ExchangeRateList;
 import stanislav.benda.__pf.repository.ExchangeRateListsRepository;
 
@@ -106,7 +111,7 @@ class ExchangeRateServiceTest {
     void doesNotWriteToDatabaseWhenBankReturnsNoBody() {
         bank.expect(requestTo(BANK_URL)).andRespond(withNoContent());
 
-        assertThrows(IllegalStateException.class, () -> service.getExchangeRateLists(false));
+        assertThrows(BankUnavailableException.class, () -> service.getExchangeRateLists(false));
 
         verifyNoInteractions(repository);
         bank.verify();
@@ -116,9 +121,72 @@ class ExchangeRateServiceTest {
     void doesNotWriteToDatabaseWhenBankFails() {
         bank.expect(requestTo(BANK_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
-        assertThrows(RestClientResponseException.class, () -> service.getExchangeRateLists(false));
+        BankUnavailableException exception = assertThrows(BankUnavailableException.class,
+                () -> service.getExchangeRateLists(false));
+        assertInstanceOf(RestClientResponseException.class, exception.getCause());
 
         verifyNoInteractions(repository);
+        bank.verify();
+    }
+    @Test
+    void wrapsNestedTimeoutWithoutWritingToDatabase() {
+        SocketTimeoutException timeout = new SocketTimeoutException("Read timed out");
+        IOException failure = new IOException("Connection failed", timeout);
+        bank.expect(requestTo(BANK_URL)).andRespond(withException(failure));
+
+        BankTimeoutException exception = assertThrows(BankTimeoutException.class,
+                () -> service.getExchangeRateLists(false));
+
+        assertSame(failure, exception.getCause().getCause());
+        verifyNoInteractions(repository);
+        bank.verify();
+    }
+
+    @Test
+    void wrapsConnectionFailureWithoutWritingToDatabase() {
+        IOException failure = new IOException("Connection refused");
+        bank.expect(requestTo(BANK_URL)).andRespond(withException(failure));
+
+        BankUnavailableException exception = assertThrows(BankUnavailableException.class,
+                () -> service.getExchangeRateLists(false));
+
+        assertSame(failure, exception.getCause().getCause());
+        verifyNoInteractions(repository);
+        bank.verify();
+    }
+
+    @Test
+    void rejectsMalformedJsonWithoutWritingToDatabase() {
+        bank.expect(requestTo(BANK_URL))
+                .andRespond(withSuccess("[{invalid", MediaType.APPLICATION_JSON));
+
+        assertThrows(BankUnavailableException.class, () -> service.getExchangeRateLists(false));
+
+        verifyNoInteractions(repository);
+        bank.verify();
+    }
+
+    @Test
+    void acceptsEmptyArray() {
+        bank.expect(requestTo(BANK_URL))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        when(repository.saveAll(List.of())).thenReturn(List.of());
+
+        assertTrue(service.getExchangeRateLists(false).isEmpty());
+
+        verify(repository).saveAll(List.of());
+        bank.verify();
+    }
+
+    @Test
+    void doesNotWrapDatabaseFailureAsBankFailure() {
+        bank.expect(requestTo(BANK_URL))
+                .andRespond(withSuccess("[{\"shortName\":\"EUR\"}]", MediaType.APPLICATION_JSON));
+        DataAccessResourceFailureException failure = new DataAccessResourceFailureException("DB unavailable");
+        when(repository.saveAll(anyList())).thenThrow(failure);
+
+        assertSame(failure, assertThrows(DataAccessResourceFailureException.class,
+                () -> service.getExchangeRateLists(false)));
         bank.verify();
     }
 }
