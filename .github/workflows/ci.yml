@@ -18,6 +18,22 @@ jobs:
     name: Frontend tests, backend tests and JAR
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: exchange_rates_test
+          POSTGRES_USER: exchange_test
+          POSTGRES_PASSWORD: exchange_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U exchange_test -d exchange_rates_test"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      RUN_DATABASE_TESTS: 'true'
     steps:
       - name: Checkout sources
         uses: actions/checkout@v6

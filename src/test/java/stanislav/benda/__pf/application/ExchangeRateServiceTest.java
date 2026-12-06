@@ -75,8 +75,6 @@ class ExchangeRateServiceTest {
                           "currBuy":15.898,"currSell":16.714,"currMid":16.306,
                           "version":1,"cnbMid":16.31,"ecbMid":1.497}]
                         """, MediaType.APPLICATION_JSON));
-        ExchangeRateList saved = new ExchangeRateList();
-        saved.setId(42L);
         when(repository.saveAll(anyList())).thenAnswer(invocation -> {
             List<ExchangeRateList> rates = invocation.getArgument(0);
             assertEquals(1, rates.size());
@@ -97,13 +95,76 @@ class ExchangeRateServiceTest {
             assertEquals(1, rate.getVersion());
             assertEquals(new BigDecimal("16.31"), rate.getCnbMid());
             assertEquals(new BigDecimal("1.497"), rate.getEcbMid());
-            return List.of(saved);
+            rate.setId(42L);
+            return rates;
         });
 
-        assertEquals(List.of(saved), service.getExchangeRateLists(false));
+        assertEquals(42L, service.getExchangeRateLists(false).get(0).getId());
 
+        verify(repository).lockForImport();
+        verify(repository).findByShortNameInOrderByIdAsc(List.of("AUD"));
         verify(repository).saveAll(anyList());
         verifyNoMoreInteractions(repository);
+        bank.verify();
+    }
+
+
+    @Test
+    void reusesExistingRecordDespiteDifferentDecimalScale() {
+        ExchangeRateList stored = new ExchangeRateList();
+        stored.setId(42L);
+        stored.setShortName("EUR");
+        stored.setCurrMid(new BigDecimal("25.100000"));
+        when(repository.findByShortNameInOrderByIdAsc(List.of("EUR"))).thenReturn(List.of(stored));
+        bank.expect(requestTo(BANK_URL)).andRespond(withSuccess(
+                "[{\"shortName\":\"EUR\",\"currMid\":25.1}]", MediaType.APPLICATION_JSON));
+
+        assertEquals(List.of(stored), service.getExchangeRateLists(false));
+
+        verify(repository, never()).saveAll(anyList());
+        bank.verify();
+    }
+
+    @Test
+    void deduplicatesWithinResponseAndKeepsChangedRatesAndNewDates() {
+        bank.expect(requestTo(BANK_URL)).andRespond(withSuccess("""
+                [{"shortName":"EUR","currMid":25.1,"validFrom":"2022-04-26T00:00:00"},
+                 {"shortName":"EUR","currMid":25.100,"validFrom":"2022-04-26T00:00:00"},
+                 {"shortName":"EUR","currMid":25.2,"validFrom":"2022-04-26T00:00:00"},
+                 {"shortName":"EUR","currMid":25.1,"validFrom":"2022-04-27T00:00:00"}]
+                """, MediaType.APPLICATION_JSON));
+        when(repository.saveAll(anyList())).thenAnswer(invocation -> {
+            List<ExchangeRateList> rows = invocation.getArgument(0);
+            assertEquals(3, rows.size());
+            for (int i = 0; i < rows.size(); i++) rows.get(i).setId((long) i + 1);
+            return rows;
+        });
+
+        List<ExchangeRateList> result = service.getExchangeRateLists(false);
+
+        assertEquals(List.of(1L, 2L, 3L), result.stream().map(ExchangeRateList::getId).toList());
+        bank.verify();
+    }
+
+    @Test
+    void mixedImportReturnsExistingAndNewRecordsAndIgnoresUpstreamId() {
+        ExchangeRateList stored = new ExchangeRateList();
+        stored.setId(42L);
+        stored.setShortName("EUR");
+        when(repository.findByShortNameInOrderByIdAsc(List.of("EUR", "USD"))).thenReturn(List.of(stored));
+        bank.expect(requestTo(BANK_URL)).andRespond(withSuccess(
+                "[{\"shortName\":\"EUR\"},{\"id\":42,\"shortName\":\"USD\"}]", MediaType.APPLICATION_JSON));
+        when(repository.saveAll(anyList())).thenAnswer(invocation -> {
+            List<ExchangeRateList> rows = invocation.getArgument(0);
+            assertEquals(1, rows.size());
+            assertEquals("USD", rows.get(0).getShortName());
+            assertNull(rows.get(0).getId());
+            rows.get(0).setId(43L);
+            return rows;
+        });
+
+        assertEquals(List.of(42L, 43L), service.getExchangeRateLists(false).stream()
+                .map(ExchangeRateList::getId).toList());
         bank.verify();
     }
 
@@ -170,11 +231,10 @@ class ExchangeRateServiceTest {
     void acceptsEmptyArray() {
         bank.expect(requestTo(BANK_URL))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
-        when(repository.saveAll(List.of())).thenReturn(List.of());
 
         assertTrue(service.getExchangeRateLists(false).isEmpty());
 
-        verify(repository).saveAll(List.of());
+        verifyNoInteractions(repository);
         bank.verify();
     }
 
