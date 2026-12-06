@@ -9,7 +9,7 @@ Ukázková fullstack aplikace pro načítání kurzů ze sandboxu České spoři
 - Node.js 22 pro frontendové testy; pro spuštění aplikace není potřeba.
 - Připojení k internetu pro první stažení Mavenu a závislostí, Docker image a načítání dat banky.
 
-Pro lokální spuštění i CI používejte JDK 25, které je nastavené také v IntelliJ IDEA. V `pom.xml` zatím zůstává `<java.version>17</java.version>` jako cílová verze kompilace; nejde o potvrzení, že celá aplikace a její závislosti fungují na JDK 17.
+Pro sestavení i spuštění používejte JDK 25. Stejná verze je nastavená v `pom.xml`, v IntelliJ IDEA i v CI.
 
 Maven se spouští přiloženým wrapperem, není nutné ho instalovat samostatně. Příkazy spouštějte z kořene repozitáře.
 
